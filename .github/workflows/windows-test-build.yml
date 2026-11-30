@@ -1,0 +1,61 @@
+name: Bana Creative Studio Windows test build
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/windows-test-build.yml"
+      - "archive-parts/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-test-build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: archive-parts/part-01.txt
+      - name: Reconstruct and verify source archive
+        shell: pwsh
+        run: |
+          $paths = @(
+            "archive-parts/part-01.txt", "archive-parts/part-02.txt",
+            "archive-parts/part-03.txt", "archive-parts/part-04.txt",
+            "archive-parts/part-05.txt", "archive-parts/part-06.txt",
+            "archive-parts/07/chunk-01.txt", "archive-parts/07/chunk-02.txt",
+            "archive-parts/07/chunk-03.txt", "archive-parts/07/chunk-04.txt",
+            "archive-parts/07/chunk-05.txt", "archive-parts/07/chunk-06.txt",
+            "archive-parts/07-fragments/1.txt", "archive-parts/07-fragments/2.txt",
+            "archive-parts/07-fragments/3.txt", "archive-parts/07-fragments/4.txt",
+            "archive-parts/07-fragments/5.txt",
+            "archive-parts/07/chunk-08.txt", "archive-parts/07/chunk-09.txt",
+            "archive-parts/07/chunk-10.txt", "archive-parts/part-08.txt"
+          )
+          $encoded = [string]::Concat(($paths | ForEach-Object { [System.IO.File]::ReadAllText($_) }))
+          if ($encoded.Length -ne 37904) { throw "Archive text length is $($encoded.Length), expected 37904." }
+          $zipBytes = [Convert]::FromBase64String($encoded)
+          [System.IO.File]::WriteAllBytes("$env:RUNNER_TEMP/bana_creative_studio.zip", $zipBytes)
+          python -c "import zipfile; z=zipfile.ZipFile(r'$env:RUNNER_TEMP/bana_creative_studio.zip'); bad=z.testzip(); assert bad is None, bad; z.extractall('source')"
+      - name: Install application and build tools
+        working-directory: source/bana_creative_studio
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt pytest
+      - name: Run application smoke tests
+        working-directory: source/bana_creative_studio
+        run: python -m pytest -q
+      - name: Package standalone Windows executable
+        working-directory: source/bana_creative_studio
+        run: python -m PyInstaller --noconfirm --clean --onefile --name BanaCreativeStudio --add-data "templates;templates" --add-data "static;static" desktop_launcher.py
+      - name: Upload Windows test executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: BanaCreativeStudio-Windows-Test
+          path: source/bana_creative_studio/dist/BanaCreativeStudio.exe
+          if-no-files-found: error
+          retention-days: 14
