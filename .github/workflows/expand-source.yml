@@ -2,24 +2,23 @@ name: Expand source archive
 on:
   push:
     branches: [main]
-    paths: [bana_creative_studio.zip]
+    paths: [archive-parts/part-07.txt]
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
   expand:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message != 'chore: expand packaged project source'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: true
-      - name: Expand project files
+      - name: Rebuild and expand source archive
         run: |
-          test -f bana_creative_studio.zip
-          unzip -q bana_creative_studio.zip
+          cat archive-parts/part-*.txt | base64 -d > /tmp/bana_creative_studio.zip
+          unzip -q /tmp/bana_creative_studio.zip
           cp -R bana_creative_studio/. .
-          rm -rf bana_creative_studio bana_creative_studio.zip
+          rm -rf bana_creative_studio archive-parts
       - name: Commit expanded source
         run: |
           git config user.name "github-actions[bot]"
