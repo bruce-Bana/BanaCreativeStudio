@@ -561,7 +561,7 @@ $("#journal-grid").addEventListener("click",event=>{
 $("#article-close").addEventListener("click",()=>$("#article-modal").hidden=true);
 $("#article-modal").addEventListener("click",event=>{if(event.target===$("#article-modal"))$("#article-modal").hidden=true;});
 document.addEventListener("keydown",event=>{if(event.key==="Escape"){closeAuth();$("#article-modal").hidden=true;}});
-supabase.auth.onAuthStateChange((_event,nextSession)=>{handleSession(nextSession);});
+supabase.auth.onAuthStateChange((_event,nextSession)=>{setTimeout(()=>handleSession(nextSession),0);});
 supabase.auth.getSession().then(({data,error})=>{
   if(error)showToast(safeError(error),true);
   handleSession(data.session);
