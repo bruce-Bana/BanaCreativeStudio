@@ -2,7 +2,8 @@ name: Expand source archive
 on:
   push:
     branches: [main]
-    paths: [archive-parts/part-07.txt]
+    paths:
+      - "archive-parts/07-fragments/**"
   workflow_dispatch:
 permissions:
   contents: write
@@ -14,8 +15,24 @@ jobs:
         with:
           persist-credentials: true
       - name: Rebuild and expand source archive
+        shell: bash
         run: |
-          cat archive-parts/part-*.txt | base64 -d > /tmp/bana_creative_studio.zip
+          cat \
+            archive-parts/part-01.txt archive-parts/part-02.txt \
+            archive-parts/part-03.txt archive-parts/part-04.txt \
+            archive-parts/part-05.txt archive-parts/part-06.txt \
+            archive-parts/07/chunk-01.txt archive-parts/07/chunk-02.txt \
+            archive-parts/07/chunk-03.txt archive-parts/07/chunk-04.txt \
+            archive-parts/07/chunk-05.txt archive-parts/07/chunk-06.txt \
+            archive-parts/07-fragments/1.txt archive-parts/07-fragments/2.txt \
+            archive-parts/07-fragments/3.txt archive-parts/07-fragments/4.txt \
+            archive-parts/07-fragments/5.txt \
+            archive-parts/07/chunk-08.txt archive-parts/07/chunk-09.txt \
+            archive-parts/07/chunk-10.txt archive-parts/part-08.txt \
+            > /tmp/bana_creative_studio.b64
+          test "$(wc -c < /tmp/bana_creative_studio.b64)" -eq 37904
+          base64 -d /tmp/bana_creative_studio.b64 > /tmp/bana_creative_studio.zip
+          unzip -t /tmp/bana_creative_studio.zip
           unzip -q /tmp/bana_creative_studio.zip
           cp -R bana_creative_studio/. .
           rm -rf bana_creative_studio archive-parts
