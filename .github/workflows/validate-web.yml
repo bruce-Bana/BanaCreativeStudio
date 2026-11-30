@@ -1,0 +1,36 @@
+name: Validate Bana Creative Studio web app
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "styles.css"
+      - "app.js"
+      - "config.js"
+      - "supabase/**"
+      - ".github/workflows/validate-web.yml"
+  pull_request:
+    paths:
+      - "index.html"
+      - "styles.css"
+      - "app.js"
+      - "config.js"
+      - "supabase/**"
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v1
+        with:
+          deno-version: v2.x
+      - name: Check Edge Function TypeScript
+        run: deno check supabase/functions/studio-site/index.ts
+      - name: Check browser JavaScript syntax
+        run: node --input-type=module --check < app.js
+      - name: Check required site files
+        run: |
+          test -s index.html
+          test -s styles.css
+          test -s app.js
+          test -s config.js
