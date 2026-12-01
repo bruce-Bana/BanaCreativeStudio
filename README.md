@@ -34,8 +34,9 @@ The site is served by the Supabase Edge Function `studio-site`. Its public front
 - Overview, enquiries and project pipeline.
 - Project progress and status updates.
 - Client directory and project messaging.
-- Services, portfolio and journal management.
-- Invoices, expenses, reports and public website settings.
+- Services, portfolio and journal management, including direct image uploads to Supabase Storage.
+- Invoice creation, payment-status updates, expenses, per-currency reports, activity/audit history and public website settings.
+- Password recovery and password change after opening the email reset link.
 
 ### Database tables
 `profiles`, `services`, `portfolio_items`, `journal_posts`, `leads`, `client_projects`, `project_messages`, `invoices`, `expenses`, `site_settings`, and `activity_logs`.
