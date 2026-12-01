@@ -34,3 +34,8 @@ jobs:
           test -s styles.css
           test -s app.js
           test -s config.js
+          grep -q '<base href="/functions/v1/studio-site/">' index.html
+          grep -q 'supabase-js@2.119.2' app.js
+          grep -q '"/styles.css"' supabase/functions/studio-site/index.ts
+          grep -q '"/app.js"' supabase/functions/studio-site/index.ts
+          grep -q '"/config.js"' supabase/functions/studio-site/index.ts
