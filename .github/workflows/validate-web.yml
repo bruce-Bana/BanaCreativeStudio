@@ -45,5 +45,7 @@ jobs:
           grep -q 'data-invoice-save' app.js
           grep -q 'data-expense-delete' app.js
           grep -q 'function renderActivity' app.js
-          grep -q 'id="activity"' app.js || true
+          grep -q 'data-tab="activity"' index.html
+          grep -q 'function renderActivity' app.js
+          grep -q '\$\$("input", \$("#auth-form"))' app.js
 
