@@ -9,9 +9,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/config.js"></script>
-  <script type="module" src="/app.js"></script>
+  <base href="/functions/v1/studio-site/">
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js"></script>
+  <script type="module" src="app.js"></script>
 </head>
 <body>
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
@@ -24,7 +25,7 @@
       <a href="#services">What we do</a><a href="#work">Selected work</a><a href="#studio">The studio</a><a href="#journal">Journal</a>
     </nav>
     <div class="header-actions">
-      <button class="nav-login" id="account-button" data-auth="login">Client portal <span>↗</span></button>
+      <button class="nav-login" id="account-button">Client portal <span>↗</span></button>
       <a class="button button-small button-dark" href="#contact">Start a project <span>↗</span></a>
     </div>
   </header>
@@ -84,7 +85,7 @@
 
     <section class="contact-section" id="contact">
       <div class="section-wrap contact-layout">
-        <div class="contact-copy"><div class="eyebrow">HAVE SOMETHING IN MIND?</div><h2>Let's make<br>it <em>matter.</em></h2><p>Tell us a little about the idea. We’ll get back to you and work out the best next step.</p><div class="contact-meta"><span>EMAIL</span><a id="contact-email" href="mailto:hello@banacreative.com">hello@banacreative.com</a><span>LOCATION</span><strong id="contact-location">Kampala, Uganda</strong></div></div>
+        <div class="contact-copy"><div class="eyebrow">HAVE SOMETHING IN MIND?</div><h2>Let's make<br>it <em>matter.</em></h2><p>Tell us a little about the idea. We’ll get back to you and work out the best next step.</p><div class="contact-meta"><span>EMAIL</span><a id="contact-email" href="mailto:hello@banacreative.com">hello@banacreative.com</a><span id="contact-phone-label" hidden></span><a id="contact-phone" hidden></a><span>LOCATION</span><strong id="contact-location">Kampala, Uganda</strong><span id="contact-whatsapp-label" hidden></span><a id="contact-whatsapp" hidden target="_blank" rel="noopener"></a></div></div>
         <form class="contact-form" id="contact-form">
           <div class="form-topline"><span>PROJECT ENQUIRY</span><span>LET'S TALK <b>↘</b></span></div>
           <label>Your name<input name="name" required autocomplete="name" placeholder="What should we call you?"></label>
@@ -137,8 +138,9 @@
       <div class="eyebrow dark-eyebrow">YOUR STUDIO ACCESS</div><h2 id="auth-title">Welcome <em>back.</em></h2><p id="auth-description">Sign in to view your projects and messages.</p>
       <form id="auth-form">
         <label id="auth-name-wrap" hidden>Full name<input name="full_name" autocomplete="name" placeholder="Your name"></label>
-        <label>Email address<input name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label>
+        <label id="auth-email-wrap">Email address<input name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label>
         <label id="auth-password-wrap">Password<input name="password" type="password" minlength="8" autocomplete="current-password" required placeholder="At least 8 characters"></label>
+        <label id="auth-confirm-wrap" hidden>Confirm password<input name="password_confirm" type="password" minlength="8" autocomplete="new-password" placeholder="Repeat your password"></label>
         <button class="button button-dark button-submit" id="auth-submit" type="submit">Sign in <span>↗</span></button>
       </form>
       <div class="auth-links"><button id="auth-switch">Create an account</button><button id="auth-reset">Forgot password?</button></div>
