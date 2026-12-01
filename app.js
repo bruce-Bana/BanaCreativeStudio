@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 
 const cfg = window.BCS_CONFIG || {};
 if (!cfg.supabaseUrl || !cfg.supabasePublishableKey) throw new Error("Supabase site configuration is missing.");
@@ -64,28 +64,71 @@ function safeError(error, fallback) {
 function staffMode() {
   return !!profile && ["staff", "admin", "owner", "designer", "developer", "finance"].includes(profile.role);
 }
+async function audit(action, entity, entityId = null) {
+  if (!session || !staffMode()) return;
+  const { error } = await supabase.from("activity_logs").insert({
+    actor_id: session.user.id, action, entity, entity_id: entityId
+  });
+  if (error) console.warn("Activity log could not be written:", error.message);
+}
+async function uploadCatalogCover(input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  const form = input.closest("form");
+  if (!session || !staffMode() || !form) return showToast("Staff access is required to upload media.", true);
+  if (!["image/jpeg", "image/png", "image/webp", "image/avif"].includes(file.type)) {
+    input.value = ""; return showToast("Use a JPG, PNG, WebP or AVIF image.", true);
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    input.value = ""; return showToast("Images must be 10 MB or smaller.", true);
+  }
+  const safeName = file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "-").slice(-90) || "image";
+  const path = form.dataset.recordForm + "/" + Date.now() + "-" + crypto.randomUUID() + "-" + safeName;
+  input.disabled = true;
+  try {
+    const { error } = await supabase.storage.from("bana-studio-assets").upload(path, file, {
+      cacheControl: "3600", upsert: false, contentType: file.type
+    });
+    if (error) throw error;
+    const { data } = supabase.storage.from("bana-studio-assets").getPublicUrl(path);
+    if (form.elements.cover_image_url) form.elements.cover_image_url.value = data.publicUrl;
+    showToast("Image uploaded. Save the record to publish it.");
+  } catch (error) {
+    showToast(safeError(error, "Image upload failed."), true);
+  } finally {
+    input.disabled = false;
+    input.value = "";
+  }
+}
 function openAuth(mode = "login") {
   setAuthMode(mode);
   $("#auth-modal").hidden = false;
-  setTimeout(() => $('[name="email"]', $("#auth-form"))?.focus(), 40);
+  setTimeout(() => $('input:not([type="hidden"]):not([hidden])', $("#auth-form"))?.focus(), 40);
 }
 function closeAuth() { $("#auth-modal").hidden = true; }
 function setAuthMode(mode) {
   const register = mode === "register";
   const reset = mode === "reset";
-  $("#auth-title").innerHTML = register ? "Create your <em>space.</em>" : reset ? "Reset your <em>password.</em>" : "Welcome <em>back.</em>";
+  const recovery = mode === "recovery";
+  $("#auth-title").innerHTML = register ? "Create your <em>space.</em>" : reset ? "Reset your <em>password.</em>" : recovery ? "Choose a new <em>password.</em>" : "Welcome <em>back.</em>";
   $("#auth-description").textContent = register
     ? "Create an account to request projects and follow progress."
     : reset ? "We'll send a password reset link to your email address."
+    : recovery ? "Choose a new password for your Bana Creative Studio account."
     : "Sign in to view your projects and messages.";
   $("#auth-name-wrap").hidden = !register;
+  $("#auth-email-wrap").hidden = recovery;
   $("#auth-password-wrap").hidden = reset;
+  $("#auth-confirm-wrap").hidden = !(register || recovery);
   const password = $('[name="password"]', $("#auth-form"));
+  const confirmation = $('[name="password_confirm"]', $("#auth-form"));
   password.required = !reset;
-  password.autocomplete = register ? "new-password" : "current-password";
-  $("#auth-submit").innerHTML = register ? "Create account <span>↗</span>" : reset ? "Send reset link <span>↗</span>" : "Sign in <span>↗</span>";
+  confirmation.required = register || recovery;
+  password.autocomplete = register || recovery ? "new-password" : "current-password";
+  $("#auth-submit").innerHTML = register ? "Create account <span>↗</span>" : reset ? "Send reset link <span>↗</span>" : recovery ? "Save new password <span>↗</span>" : "Sign in <span>↗</span>";
+  $("#auth-switch").hidden = recovery;
   $("#auth-switch").textContent = register ? "Already have an account? Sign in" : "Create an account";
-  $("#auth-reset").hidden = reset || register;
+  $("#auth-reset").hidden = reset || register || recovery;
   $("#auth-form").dataset.mode = mode;
 }
 function populateServiceSelects() {
@@ -148,6 +191,23 @@ async function loadPublicSite() {
       $("#contact-email").href = "mailto:" + settings.contact_email;
     }
     if (settings.location) $("#contact-location").textContent = settings.location;
+    if (settings.contact_phone) {
+      $("#contact-phone-label").hidden = false;
+      $("#contact-phone").hidden = false;
+      $("#contact-phone-label").textContent = "PHONE";
+      $("#contact-phone").textContent = settings.contact_phone;
+      $("#contact-phone").href = "tel:" + settings.contact_phone.replace(/[^+0-9]/g, "");
+    }
+    if (settings.whatsapp_number) {
+      const number = settings.whatsapp_number.replace(/[^0-9]/g, "");
+      if (number) {
+        $("#contact-whatsapp-label").hidden = false;
+        $("#contact-whatsapp").hidden = false;
+        $("#contact-whatsapp-label").textContent = "WHATSAPP";
+        $("#contact-whatsapp").textContent = settings.whatsapp_number;
+        $("#contact-whatsapp").href = "https://wa.me/" + number;
+      }
+    }
     document.title = (settings.studio_name || "Bana Creative Studio") + " — Ideas made visible";
   }
 }
@@ -277,8 +337,8 @@ async function renderLeads(panel) {
   if (result.error) { panel.innerHTML = pageTitle("CLIENT PIPELINE","Enquiries","") + '<div class="empty-state">' + escapeHtml(safeError(result.error)) + '</div>'; return; }
   const rows = result.data || [];
   panel.innerHTML = pageTitle("CLIENT PIPELINE","Enquiries","Review new briefs and move each conversation forward.") +
-    (rows.length ? '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>CONTACT</th><th>BRIEF</th><th>RECEIVED</th><th>STATUS</th></tr></thead><tbody>' +
-      rows.map(x => '<tr><td><strong>' + escapeHtml(x.name) + '</strong><small>' + escapeHtml(x.email) + '</small><small>' + escapeHtml(x.phone) + '</small></td><td><strong>' + escapeHtml(x.service || "General enquiry") + '</strong><small>' + escapeHtml(x.message.slice(0,120)) + '</small></td><td>' + escapeHtml(formatDate(x.created_at)) + '</td><td><select data-lead-status="' + escapeHtml(x.id) + '">' + ["New","Contacted","Proposal Sent","Converted","Lost"].map(s => '<option' + (s===x.status?' selected':'') + '>' + s + '</option>').join("") + '</select><button class="table-action" data-lead-save="' + escapeHtml(x.id) + '">Save</button></td></tr>').join("") +
+    (rows.length ? '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>CONTACT</th><th>BRIEF</th><th>RECEIVED</th><th>STATUS & NOTES</th></tr></thead><tbody>' +
+      rows.map(x => '<tr><td><strong>' + escapeHtml(x.name) + '</strong><small>' + escapeHtml(x.email) + '</small><small>' + escapeHtml(x.phone) + '</small></td><td><strong>' + escapeHtml(x.service || "General enquiry") + '</strong><small>' + escapeHtml((x.message || "").slice(0,120)) + '</small></td><td>' + escapeHtml(formatDate(x.created_at)) + '</td><td><select data-lead-status="' + escapeHtml(x.id) + '">' + ["New","Contacted","Proposal Sent","Converted","Lost"].map(s => '<option' + (s===x.status?' selected':'') + '>' + s + '</option>').join("") + '</select><input data-lead-notes="' + escapeHtml(x.id) + '" value="' + escapeHtml(x.internal_notes || "") + '" maxlength="2000" placeholder="Internal notes"><button class="table-action" data-lead-save="' + escapeHtml(x.id) + '">Save</button></td></tr>').join("") +
       '</tbody></table></div>' : '<div class="empty-state">No enquiries received yet.</div>');
 }
 async function getStaffProjects() {
@@ -320,10 +380,12 @@ const tableMeta = {
 async function renderCatalog(panel, key) {
   const meta = tableMeta[key];
   const result = await supabase.from(key).select("*").order("created_at", { ascending: false }).limit(100);
+  if (result.error) { panel.innerHTML = pageTitle("CONTENT MANAGEMENT",meta.title,meta.subtitle) + '<div class="empty-state">' + escapeHtml(safeError(result.error)) + '</div>'; return; }
   const fields = meta.fields.map(field => {
     const name=field[0], label=field[1], type=field[2], required=field[3];
     if (type==="checkbox") return '<label class="check-row"><input type="checkbox" name="'+name+'"> '+label+'</label>';
     if (type==="textarea") return '<label>'+label+'<textarea name="'+name+'" rows="2" '+(required?'required':'')+'></textarea></label>';
+    if (name==="cover_image_url") return '<label>'+label+'<input name="'+name+'" type="url" placeholder="Paste an image URL or upload below"></label><label class="upload-label">Upload from this device<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" data-cover-upload></label>';
     return '<label>'+label+'<input name="'+name+'" type="'+type+'" '+(required?'required':'')+'></label>';
   }).join("");
   panel.innerHTML = pageTitle("CONTENT MANAGEMENT",meta.title,meta.subtitle) +
@@ -341,19 +403,21 @@ async function renderInvoices(panel) {
     supabase.from("client_projects").select("id,title").order("created_at", { ascending: false })
   ]);
   staffClients = clients.data || [];
-  panel.innerHTML = pageTitle("FINANCE","Invoices","Create and update invoices. Payment status is recorded by the studio after verification.") +
+  if (result.error) { panel.innerHTML = pageTitle("FINANCE","Invoices","") + '<div class="empty-state">' + escapeHtml(safeError(result.error)) + '</div>'; return; }
+  panel.innerHTML = pageTitle("FINANCE","Invoices","Create invoices and reconcile recorded payments. Update payment status only after verification.") +
     '<form class="staff-form" id="invoice-form"><h4>Create invoice</h4><div class="staff-fields"><label>Client<select name="client_id" required><option value="">Choose client</option>'+staffClients.map(c=>'<option value="'+escapeHtml(c.id)+'">'+escapeHtml(c.full_name || c.id.slice(0,8))+'</option>').join("")+'</select></label><label>Project<select name="project_id"><option value="">Not linked</option>'+(projects.data||[]).map(p=>'<option value="'+escapeHtml(p.id)+'">'+escapeHtml(p.title)+'</option>').join("")+'</select></label><label>Invoice number<input name="invoice_number" required placeholder="BCS-001"></label><label>Description<input name="description" placeholder="Design milestone"></label><label>Amount<input name="amount" type="number" min="0" step="1" required></label><label>Paid<input name="paid" type="number" min="0" step="1" value="0"></label><label>Currency<select name="currency"><option>UGX</option><option>USD</option><option>EUR</option><option>GBP</option></select></label><label>Due date<input name="due_date" type="date"></label><label>Status<select name="status"><option>Unpaid</option><option>Partially Paid</option><option>Paid</option><option>Overdue</option><option>Cancelled</option></select></label></div><button class="button button-dark" type="submit">Save invoice ↗</button></form>' +
-    (result.data?.length ? tableHtml(["INVOICE","CLIENT","AMOUNT","PAID","DUE","STATUS"],result.data.map(x=>[
-      escapeHtml(x.invoice_number)+'<small>'+escapeHtml(x.description)+'</small>',
-      escapeHtml(staffClients.find(c=>c.id===x.client_id)?.full_name || x.client_id.slice(0,8)),
-      escapeHtml(formatMoney(x.amount,x.currency)),escapeHtml(formatMoney(x.paid,x.currency)),escapeHtml(formatDate(x.due_date)),escapeHtml(x.status)
-    ])) : '<div class="empty-state">No invoices yet.</div>');
+    (result.data?.length ? '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>INVOICE</th><th>CLIENT</th><th>AMOUNT</th><th>PAID</th><th>DUE</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>' +
+      result.data.map(x=>'<tr><td><strong>'+escapeHtml(x.invoice_number)+'</strong><small>'+escapeHtml(x.description)+'</small></td><td>'+escapeHtml(staffClients.find(c=>c.id===x.client_id)?.full_name || x.client_id.slice(0,8))+'</td><td>'+escapeHtml(formatMoney(x.amount,x.currency))+'</td><td><input type="number" min="0" max="'+Number(x.amount)+'" step="1" value="'+Number(x.paid||0)+'" data-invoice-paid="'+escapeHtml(x.id)+'"></td><td>'+escapeHtml(formatDate(x.due_date))+'</td><td><select data-invoice-status="'+escapeHtml(x.id)+'">'+["Unpaid","Partially Paid","Paid","Overdue","Cancelled"].map(s=>'<option'+(s===x.status?' selected':'')+'>'+s+'</option>').join("")+'</select></td><td><button class="table-action" data-invoice-save="'+escapeHtml(x.id)+'">Save</button> <button class="table-action danger" data-invoice-delete="'+escapeHtml(x.id)+'">Delete</button></td></tr>').join("") +
+      '</tbody></table></div>' : '<div class="empty-state">No invoices yet.</div>');
 }
 async function renderExpenses(panel) {
   const result = await supabase.from("expenses").select("*").order("expense_date", { ascending: false }).limit(100);
-  panel.innerHTML = pageTitle("FINANCE","Expenses","Keep a record of studio operating costs.") +
+  if (result.error) { panel.innerHTML = pageTitle("FINANCE","Expenses","") + '<div class="empty-state">' + escapeHtml(safeError(result.error)) + '</div>'; return; }
+  panel.innerHTML = pageTitle("FINANCE","Expenses","Track studio operating costs and remove incorrect entries.") +
     '<form class="staff-form" id="expense-form"><h4>Add expense</h4><div class="staff-fields"><label>Title<input name="title" required></label><label>Category<input name="category" placeholder="Software, travel, production"></label><label>Amount<input name="amount" type="number" min="0" step="1" required></label><label>Currency<select name="currency"><option>UGX</option><option>USD</option><option>EUR</option><option>GBP</option></select></label><label>Date<input name="expense_date" type="date"></label><label>Notes<input name="notes"></label></div><button class="button button-dark" type="submit">Save expense ↗</button></form>' +
-    (result.data?.length ? tableHtml(["EXPENSE","CATEGORY","AMOUNT","DATE","NOTES"],result.data.map(x=>[escapeHtml(x.title),escapeHtml(x.category),escapeHtml(formatMoney(x.amount,x.currency)),escapeHtml(formatDate(x.expense_date)),escapeHtml(x.notes)])) : '<div class="empty-state">No expenses recorded yet.</div>');
+    (result.data?.length ? '<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>EXPENSE</th><th>CATEGORY</th><th>AMOUNT</th><th>DATE</th><th>NOTES</th><th>ACTION</th></tr></thead><tbody>' +
+      result.data.map(x=>'<tr><td>'+escapeHtml(x.title)+'</td><td>'+escapeHtml(x.category)+'</td><td>'+escapeHtml(formatMoney(x.amount,x.currency))+'</td><td>'+escapeHtml(formatDate(x.expense_date))+'</td><td>'+escapeHtml(x.notes)+'</td><td><button class="table-action danger" data-expense-delete="'+escapeHtml(x.id)+'">Delete</button></td></tr>').join("") +
+      '</tbody></table></div>' : '<div class="empty-state">No expenses recorded yet.</div>');
 }
 async function renderReports(panel) {
   const [invoices, expenses, projects, leads] = await Promise.all([
@@ -362,13 +426,25 @@ async function renderReports(panel) {
     supabase.from("client_projects").select("status,progress"),
     supabase.from("leads").select("status")
   ]);
-  const paid = (invoices.data || []).reduce((sum,x)=>sum+Number(x.paid||0),0);
-  const outstanding = (invoices.data || []).reduce((sum,x)=>sum+Number(x.amount||0)-Number(x.paid||0),0);
-  const spent = (expenses.data || []).reduce((sum,x)=>sum+Number(x.amount||0),0);
-  panel.innerHTML = pageTitle("STUDIO PERFORMANCE","Reports","Basic totals from the records stored in the studio database.") +
-    '<div class="admin-stats"><div class="admin-stat"><span>PAYMENTS RECORDED</span><strong>'+escapeHtml(formatMoney(paid,"UGX"))+'</strong></div><div class="admin-stat"><span>OUTSTANDING</span><strong>'+escapeHtml(formatMoney(outstanding,"UGX"))+'</strong></div><div class="admin-stat"><span>EXPENSES</span><strong>'+escapeHtml(formatMoney(spent,"UGX"))+'</strong></div><div class="admin-stat"><span>NET RECORDED</span><strong>'+escapeHtml(formatMoney(paid-spent,"UGX"))+'</strong></div></div>' +
-    '<p class="staff-note">Totals combine records as UGX for a quick snapshot. For mixed-currency invoices or expenses, review each currency separately before using these figures for accounting or tax purposes.</p>' +
-    '<div class="admin-stats"><div class="admin-stat"><span>ACTIVE PROJECTS</span><strong>'+(projects.data||[]).filter(x=>x.status!=="Completed").length+'</strong></div><div class="admin-stat"><span>COMPLETED PROJECTS</span><strong>'+(projects.data||[]).filter(x=>x.status==="Completed").length+'</strong></div><div class="admin-stat"><span>NEW ENQUIRIES</span><strong>'+(leads.data||[]).filter(x=>x.status==="New").length+'</strong></div><div class="admin-stat"><span>CONVERTED ENQUIRIES</span><strong>'+(leads.data||[]).filter(x=>x.status==="Converted").length+'</strong></div></div>';
+  const totals = new Map();
+  const bucket = currency => {
+    const key = currency || "UGX";
+    if (!totals.has(key)) totals.set(key, { currency:key, paid:0, outstanding:0, expenses:0 });
+    return totals.get(key);
+  };
+  for (const row of invoices.data || []) {
+    const item = bucket(row.currency);
+    item.paid += Number(row.paid || 0);
+    item.outstanding += Math.max(0, Number(row.amount || 0) - Number(row.paid || 0));
+  }
+  for (const row of expenses.data || []) bucket(row.currency).expenses += Number(row.amount || 0);
+  const currencyRows = Array.from(totals.values()).sort((a,b)=>a.currency.localeCompare(b.currency));
+  panel.innerHTML = pageTitle("STUDIO PERFORMANCE","Reports","Financial totals are separated by currency; no exchange rates are assumed.") +
+    (currencyRows.length ? tableHtml(["CURRENCY","PAYMENTS RECORDED","OUTSTANDING","EXPENSES","NET"],currencyRows.map(x=>[
+      escapeHtml(x.currency),escapeHtml(formatMoney(x.paid,x.currency)),escapeHtml(formatMoney(x.outstanding,x.currency)),
+      escapeHtml(formatMoney(x.expenses,x.currency)),escapeHtml(formatMoney(x.paid-x.expenses,x.currency))
+    ])) : '<div class="empty-state">Financial records will appear here.</div>') +
+    '<div class="admin-stats" style="margin-top:18px"><div class="admin-stat"><span>ACTIVE PROJECTS</span><strong>'+((projects.data||[]).filter(x=>x.status!=="Completed").length)+'</strong></div><div class="admin-stat"><span>COMPLETED PROJECTS</span><strong>'+((projects.data||[]).filter(x=>x.status==="Completed").length)+'</strong></div><div class="admin-stat"><span>NEW ENQUIRIES</span><strong>'+((leads.data||[]).filter(x=>x.status==="New").length)+'</strong></div><div class="admin-stat"><span>CONVERTED ENQUIRIES</span><strong>'+((leads.data||[]).filter(x=>x.status==="Converted").length)+'</strong></div></div>';
 }
 async function renderSettings(panel) {
   const result = await supabase.from("site_settings").select("*").order("key");
@@ -391,13 +467,18 @@ async function updateCatalogForm(form) {
   const id = form.elements.id.value;
   const result = id ? await supabase.from(key).update(data).eq("id",id) : await supabase.from(key).insert(data);
   if (result.error) showToast(safeError(result.error), true);
-  else { showToast("Saved successfully."); await renderStaffTab(key==="services"?"services":key==="portfolio_items"?"portfolio":"journal"); await loadPublicSite(); }
+  else {
+    await audit(id ? "updated" : "created", key, id || null);
+    showToast("Saved successfully.");
+    await renderStaffTab(key==="services"?"services":key==="portfolio_items"?"portfolio":"journal");
+    await loadPublicSite();
+  }
 }
 async function removeRecord(table, id) {
   if (!confirm("Delete this record? This cannot be undone.")) return;
   const { error } = await supabase.from(table).delete().eq("id",id);
   if (error) showToast(safeError(error),true);
-  else { showToast("Record deleted."); await renderStaffTab(staffTab); await loadPublicSite(); }
+  else { await audit("deleted", table, id); showToast("Record deleted."); await renderStaffTab(staffTab); await loadPublicSite(); }
 }
 async function staffFormSubmit(form) {
   const data = Object.fromEntries(new FormData(form).entries());
@@ -406,14 +487,14 @@ async function staffFormSubmit(form) {
     data.project_id = data.project_id || null;
     data.due_date = data.due_date || null;
     const {error} = await supabase.from("invoices").insert(data);
-    if (error) showToast(safeError(error),true); else {showToast("Invoice saved."); await renderStaffTab("invoices");}
+    if (error) showToast(safeError(error),true); else { await audit("created","invoices"); showToast("Invoice saved."); await renderStaffTab("invoices");}
   } else if (form.id === "expense-form") {
     data.amount=Number(data.amount||0); data.expense_date=data.expense_date || new Date().toISOString().slice(0,10);
     const {error} = await supabase.from("expenses").insert(data);
-    if (error) showToast(safeError(error),true); else {showToast("Expense saved."); await renderStaffTab("expenses");}
+    if (error) showToast(safeError(error),true); else { await audit("created","expenses"); showToast("Expense saved."); await renderStaffTab("expenses");}
   } else if (form.id === "staff-message-form") {
-    const {error} = await supabase.from("project_messages").insert({ project_id:data.project_id, sender_id:session.user.id, body:data.body });
-    if (error) showToast(safeError(error),true); else {showToast("Message sent."); await renderStaffTab("messages");}
+    const {error} = await supabase.from("project_messages").insert({ project_id:data.project_id, sender_id:session.user.id, body:data.body.trim() });
+    if (error) showToast(safeError(error),true); else { await audit("sent_message","project_messages"); showToast("Message sent."); await renderStaffTab("messages");}
   }
 }
 async function promoteStaffHint() {
@@ -432,16 +513,24 @@ $("#auth-form").addEventListener("submit", async event => {
   const form = event.currentTarget, mode = form.dataset.mode, data = Object.fromEntries(new FormData(form).entries());
   const button = $("#auth-submit"); setBusy(button,true,"Working…");
   try {
-    if (mode === "register") {
+    if ((mode === "register" || mode === "recovery") && data.password !== data.password_confirm) {
+      throw new Error("Your passwords do not match.");
+    }
+    if (mode === "recovery") {
+      const result = await supabase.auth.updateUser({ password: data.password });
+      if (result.error) throw result.error;
+      form.reset(); setAuthMode("login"); closeAuth();
+      showToast("Your password has been updated.");
+    } else if (mode === "register") {
       const result = await supabase.auth.signUp({
         email: data.email.trim().toLowerCase(), password: data.password,
-        options: { data: { full_name: data.full_name.trim() }, emailRedirectTo: window.location.href.split("#")[0] }
+        options: { data: { full_name: data.full_name.trim() }, emailRedirectTo: cfg.siteUrl || window.location.href.split("#")[0] }
       });
       if (result.error) throw result.error;
       if (result.data.session) showToast("Account created. Welcome to the studio.");
       else showToast("Account created. Check your email to confirm your address.");
     } else if (mode === "reset") {
-      const result = await supabase.auth.resetPasswordForEmail(data.email.trim().toLowerCase(), { redirectTo: window.location.href.split("#")[0] });
+      const result = await supabase.auth.resetPasswordForEmail(data.email.trim().toLowerCase(), { redirectTo: cfg.siteUrl || window.location.href.split("#")[0] });
       if (result.error) throw result.error;
       showToast("Password reset instructions sent.");
       setAuthMode("login");
@@ -453,6 +542,17 @@ $("#auth-form").addEventListener("submit", async event => {
   } catch (error) { showToast(safeError(error),true); }
   finally { setBusy(button,false); }
 });
+supabase.auth.onAuthStateChange((event,nextSession)=>{
+  setTimeout(async()=>{
+    await handleSession(nextSession);
+    if(event==="PASSWORD_RECOVERY") openAuth("recovery");
+  },0);
+});
+supabase.auth.getSession().then(({data,error})=>{
+  if(error)showToast(safeError(error),true);
+  handleSession(data.session);
+});
+loadPublicSite().catch(error=>showToast(safeError(error,"Could not load the website content."),true));
 $("#account-button").addEventListener("click", () => {
   if (session) {
     displayWorkspace();
@@ -504,15 +604,43 @@ $("#admin-panel").addEventListener("click",async event=>{
   const leadSave=event.target.closest("[data-lead-save]");
   if(leadSave){
     const id=leadSave.dataset.leadSave, status=$("[data-lead-status='"+id+"']").value;
-    const {error}=await supabase.from("leads").update({status}).eq("id",id);
-    if(error)showToast(safeError(error),true);else{showToast("Enquiry updated.");await renderStaffTab("leads");}
+    const internal_notes=$("[data-lead-notes='"+id+"']").value;
+    const {error}=await supabase.from("leads").update({status,internal_notes}).eq("id",id);
+    if(error)showToast(safeError(error),true);else{await audit("updated","leads",id);showToast("Enquiry updated.");await renderStaffTab("leads");}
     return;
   }
   const projectSave=event.target.closest("[data-project-save]");
   if(projectSave){
     const id=projectSave.dataset.projectSave, status=$("[data-project-status='"+id+"']").value, progress=Number($("[data-progress='"+id+"']").value);
     const {error}=await supabase.from("client_projects").update({status,progress}).eq("id",id);
-    if(error)showToast(safeError(error),true);else{showToast("Project updated.");await renderStaffTab("projects");}
+    if(error)showToast(safeError(error),true);else{await audit("updated","client_projects",id);showToast("Project updated.");await renderStaffTab("projects");}
+    return;
+  }
+  const invoiceSave=event.target.closest("[data-invoice-save]");
+  if(invoiceSave){
+    const id=invoiceSave.dataset.invoiceSave;
+    const paid=Number($("[data-invoice-paid='"+id+"']").value);
+    const amount=Number($("[data-invoice-paid='"+id+"']").max);
+    const status=$("[data-invoice-status='"+id+"']").value;
+    if(!Number.isFinite(paid)||paid<0||paid>amount)return showToast("Paid amount must be between zero and the invoice total.",true);
+    const {error}=await supabase.from("invoices").update({paid,status}).eq("id",id);
+    if(error)showToast(safeError(error),true);else{await audit("updated","invoices",id);showToast("Invoice updated.");await renderStaffTab("invoices");}
+    return;
+  }
+  const invoiceDelete=event.target.closest("[data-invoice-delete]");
+  if(invoiceDelete){
+    if(!confirm("Delete this invoice? This cannot be undone."))return;
+    const id=invoiceDelete.dataset.invoiceDelete;
+    const {error}=await supabase.from("invoices").delete().eq("id",id);
+    if(error)showToast(safeError(error),true);else{await audit("deleted","invoices",id);showToast("Invoice deleted.");await renderStaffTab("invoices");}
+    return;
+  }
+  const expenseDelete=event.target.closest("[data-expense-delete]");
+  if(expenseDelete){
+    if(!confirm("Delete this expense? This cannot be undone."))return;
+    const id=expenseDelete.dataset.expenseDelete;
+    const {error}=await supabase.from("expenses").delete().eq("id",id);
+    if(error)showToast(safeError(error),true);else{await audit("deleted","expenses",id);showToast("Expense deleted.");await renderStaffTab("expenses");}
     return;
   }
   const edit=event.target.closest("[data-edit]");
@@ -540,8 +668,12 @@ $("#admin-panel").addEventListener("click",async event=>{
   if(settingSave){
     const key=settingSave.dataset.settingSave,value=$("[data-setting-value='"+key+"']").value;
     const {error}=await supabase.from("site_settings").update({value}).eq("key",key);
-    if(error)showToast(safeError(error),true);else{showToast("Setting saved.");await loadPublicSite();}
+    if(error)showToast(safeError(error),true);else{await audit("updated","site_settings");showToast("Setting saved.");await loadPublicSite();}
   }
+});
+$("#admin-panel").addEventListener("change",event=>{
+  const upload=event.target.closest("[data-cover-upload]");
+  if(upload) uploadCatalogCover(upload);
 });
 $("#admin-panel").addEventListener("submit",async event=>{
   const form=event.target;
