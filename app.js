@@ -315,6 +315,7 @@ async function renderStaffTab(tab) {
   if (tab === "invoices") return renderInvoices(panel);
   if (tab === "expenses") return renderExpenses(panel);
   if (tab === "reports") return renderReports(panel);
+  if (tab === "activity") return renderActivity(panel);
   if (tab === "settings") return renderSettings(panel);
 }
 function pageTitle(kicker, title, subtitle) {
@@ -447,6 +448,30 @@ async function renderReports(panel) {
       escapeHtml(formatMoney(x.expenses,x.currency)),escapeHtml(formatMoney(x.paid-x.expenses,x.currency))
     ])) : '<div class="empty-state">Financial records will appear here.</div>') +
     '<div class="admin-stats" style="margin-top:18px"><div class="admin-stat"><span>ACTIVE PROJECTS</span><strong>'+((projects.data||[]).filter(x=>x.status!=="Completed").length)+'</strong></div><div class="admin-stat"><span>COMPLETED PROJECTS</span><strong>'+((projects.data||[]).filter(x=>x.status==="Completed").length)+'</strong></div><div class="admin-stat"><span>NEW ENQUIRIES</span><strong>'+((leads.data||[]).filter(x=>x.status==="New").length)+'</strong></div><div class="admin-stat"><span>CONVERTED ENQUIRIES</span><strong>'+((leads.data||[]).filter(x=>x.status==="Converted").length)+'</strong></div></div>';
+}
+async function renderActivity(panel) {
+  const result = await supabase.from("activity_logs")
+    .select("id,actor_id,action,entity,entity_id,created_at")
+    .order("created_at", { ascending: false }).limit(100);
+  if (result.error) {
+    panel.innerHTML = pageTitle("AUDIT TRAIL","Activity","") +
+      '<div class="empty-state">' + escapeHtml(safeError(result.error)) + '</div>';
+    return;
+  }
+  const entries = result.data || [];
+  const ids = Array.from(new Set(entries.map(entry => entry.actor_id).filter(Boolean)));
+  const profiles = ids.length
+    ? await supabase.from("profiles").select("id,full_name").in("id", ids)
+    : { data: [] };
+  const names = new Map((profiles.data || []).map(person => [person.id, person.full_name || "Team member"]));
+  panel.innerHTML = pageTitle("AUDIT TRAIL","Activity","Recent changes made inside the studio workspace.") +
+    (entries.length ? tableHtml(["WHO","ACTION","AREA","RECORD","WHEN"], entries.map(entry => [
+      escapeHtml(names.get(entry.actor_id) || "System"),
+      escapeHtml(entry.action.replace(/_/g, " ")),
+      escapeHtml(entry.entity || "—"),
+      escapeHtml(entry.entity_id ? entry.entity_id.slice(0, 8) + "…" : "—"),
+      escapeHtml(formatDate(entry.created_at))
+    ])) : '<div class="empty-state">Studio activity will appear here after the team starts working.</div>');
 }
 async function renderSettings(panel) {
   const result = await supabase.from("site_settings").select("*").order("key");
