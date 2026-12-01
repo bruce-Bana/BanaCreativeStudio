@@ -103,7 +103,7 @@ async function uploadCatalogCover(input) {
 function openAuth(mode = "login") {
   setAuthMode(mode);
   $("#auth-modal").hidden = false;
-  setTimeout(() => $('input:not([type="hidden"]):not([hidden])', $("#auth-form"))?.focus(), 40);
+  setTimeout(() => $("input", $("#auth-form")).find(input => !input.closest("label")?.hidden)?.focus(), 40);
 }
 function closeAuth() { $("#auth-modal").hidden = true; }
 function setAuthMode(mode) {
@@ -122,6 +122,8 @@ function setAuthMode(mode) {
   $("#auth-confirm-wrap").hidden = !(register || recovery);
   const password = $('[name="password"]', $("#auth-form"));
   const confirmation = $('[name="password_confirm"]', $("#auth-form"));
+  const email = $('[name="email"]', $("#auth-form"));
+  email.required = !recovery;
   password.required = !reset;
   confirmation.required = register || recovery;
   password.autocomplete = register || recovery ? "new-password" : "current-password";
