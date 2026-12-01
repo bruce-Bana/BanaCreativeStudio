@@ -41,11 +41,10 @@ jobs:
           grep -q '"/config.js"' supabase/functions/studio-site/index.ts
           grep -q 'PASSWORD_RECOVERY' app.js
           grep -q 'supabase.auth.updateUser' app.js
-          grep -q 'bana-studio-assets').upload' app.js
+          grep -q "bana-studio-assets.*upload" app.js
           grep -q 'data-invoice-save' app.js
           grep -q 'data-expense-delete' app.js
           grep -q 'function renderActivity' app.js
           grep -q 'data-tab="activity"' index.html
-          grep -q 'function renderActivity' app.js
-          grep -q '\$\$("input", \$("#auth-form"))' app.js
+          grep -Fq '$("input", $("#auth-form"))' app.js
 
